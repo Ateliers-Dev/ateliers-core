@@ -41,8 +41,8 @@ Ateliers.Core は2つのフィードで配布しています。
 
 | フィード | 置く版 | 公開のしかた |
 | --- | --- | --- |
-| Ateliers の自前フィード（Cloudflare R2 + Sleet） | プレリリース（`0.3.0-preview.12` など） | [Ateliers-Dev/ateliers-nuget-feed](https://github.com/Ateliers-Dev/ateliers-nuget-feed) の Publish |
-| nuget.org | 正式版 | [Ateliers-Dev/ateliers-nuget-feed](https://github.com/Ateliers-Dev/ateliers-nuget-feed) の Publish to nuget.org |
+| Ateliers の自前フィード（Cloudflare R2 + Sleet） | プレリリース（`0.3.0-alpha.1` など）と正式版 | このリポジトリで `v<版>` のタグを push（自動） |
+| nuget.org | 正式版 | このリポジトリの Publish to nuget.org（手動実行） |
 
 ### 自前フィードから使う
 
@@ -107,53 +107,57 @@ var serviceProvider = services.BuildServiceProvider();
 
 ## パッケージの公開
 
-公開はどちらのフィードも [Ateliers-Dev/ateliers-nuget-feed](https://github.com/Ateliers-Dev/ateliers-nuget-feed) の workflow で行います。このリポジトリからは公開せず、R2 の資格情報も nuget.org の API キーもここには置きません。
-
-| workflow | 置き場所 | 動くとき | すること |
-| --- | --- | --- | --- |
-| `CI/CD Pipeline`（[ci-cd.yml](.github/workflows/ci-cd.yml)） | このリポジトリ | main への push と PR、`v` で始まるタグの push | ビルド・テストと、build → `pack --no-build` でパッケージを作れることの確認。タグの push では、そのあとでフィード側の Publish を起動する |
-| `Publish` | ateliers-nuget-feed | このリポジトリのタグの push（上の workflow が起動）と手動実行 | 指定したブランチかタグを pack し、R2 の自前フィードに公開する |
-| `Publish to nuget.org`（[nuget-org.yml](https://github.com/Ateliers-Dev/ateliers-nuget-feed/blob/main/.github/workflows/nuget-org.yml)） | ateliers-nuget-feed | 手動実行のみ | 指定したタグを build・pack し、nuget.org に push する |
+| workflow | 動くとき | すること |
+| --- | --- | --- |
+| `CI/CD Pipeline`（[ci-cd.yml](.github/workflows/ci-cd.yml)） | main への push と PR、`v` で始まるタグの push | ビルド・テストと、build → `pack --no-build` でパッケージを作れることの確認。`v<版>` のタグの push では、そのあとで R2 の自前フィードに公開する |
+| `Publish to nuget.org`（[ci-cd-nuget.org.yml](.github/workflows/ci-cd-nuget.org.yml)） | 手動実行のみ | 指定したタグを build・テスト・pack し、nuget.org に push して GitHub Release を作る |
 
 ### 自前フィード（タグで公開）
 
 1. csproj の `Version`（例 `0.3.0-alpha.1`）を決めて main にマージし、CI が通っていることを確かめる。
 2. `v` を付けた同じ版のタグ（例 `v0.3.0-alpha.1`）を main のコミットに付けて push する。
-3. CI/CD Pipeline がテストと pack の確認をしたあと、フィード側の **Publish** をその版で起動する。起動した実行へのリンクは、この実行の Summary に出る。公開の結果はフィード側の実行で確かめる。
+3. CI/CD Pipeline がテストと pack の確認をしたあと、`publish-feed` が [Ateliers-Dev/ateliers-nuget-feed-workflows](https://github.com/Ateliers-Dev/ateliers-nuget-feed-workflows) の reusable workflow（`@v1`）を呼び、バケット `ateliers-nuget-feed` の `ateliers/` に公開する。公開した ID と版、匿名 restore の確認結果は、この実行の Summary に出る。
 
-次のときは Publish を起動せずに止まります。
+次のときは公開せずに止まります。
 
 - タグが `v<版>` の形でない、またはタグの版が csproj の `Version` と違う
 - タグのコミットが main に入っていない
-- Environment `nuget-feed-dispatch` に Secret `NUGET_FEED_DISPATCH_TOKEN` がない
+- Organization secrets の `NUGET_FEED_R2_*` がこのリポジトリに渡っていない（エラーは「Environment r2-production の Secret が足りません」と出る）
+- ID が `Ateliers.` で始まらない、Atelier Yuu のフィードに同じ ID がある、同じ ID と版がもうある
 
-一度公開した ID と版は上書きできません。同じ版を出し直すことはできないので、直すときは新しい版とタグで出します。正式版のタグ（例 `v0.3.0`）も、R2 の自前フィードには自動で公開されます。
+一度公開した ID と版は上書きできません。直すときは新しい版とタグで出します。正式版のタグ（例 `v0.3.0`）も、R2 の自前フィードには自動で公開されます。
 
-起動に使うトークンは、ateliers-nuget-feed だけを対象にした fine-grained PAT で、権限は Actions: write だけです（R2 の資格情報はここには置きません）。作り方は下の「起動用トークンの設定」を参照してください。
+フィードの場所と許可する ID の接頭辞は [.github/nuget-feed.config.json](.github/nuget-feed.config.json) に書いてあります。ateliers-nuget-feed の `feed.config.json` と同じ内容にしてください（フォルダや接頭辞を変えるときは両方を直します）。
+
+### R2 の資格情報
+
+このリポジトリには Environment も PAT も要りません。R2 の資格情報は Ateliers-Dev の Organization secrets から渡します。
+
+| Organization secret | 中身 |
+| --- | --- |
+| `NUGET_FEED_R2_ACCOUNT_ID` | Cloudflare のアカウント ID |
+| `NUGET_FEED_R2_ACCESS_KEY_ID` | producer 用 R2 トークンの Access Key ID |
+| `NUGET_FEED_R2_SECRET_ACCESS_KEY` | producer 用 R2 トークンの Secret Access Key |
+| `NUGET_FEED_R2_PUBLIC_BASE_URI` | フィードの公開 URL の根（r2.dev の URL、末尾 `/`、フォルダ名なし） |
+
+producer 用の R2 トークンは、Object Read & Write で対象をバケット `ateliers-nuget-feed` だけに絞ったものです。フィード側（ateliers-nuget-feed）のトークンとは別で、バックアップ用バケット `ateliers-nuget-feed-backup` には書けません。各 Secret の Repository access は、公開する producer のリポジトリ（今はこのリポジトリだけ）に絞ります。
+
+reusable workflow は job に Environment `r2-production` を指定しているので、初回の実行でこのリポジトリにも同じ名前の Environment が自動で作られます。この Environment に Secret を入れないでください（入れると Organization secrets より優先されます）。
 
 ### 自前フィード（手動で公開）
 
 タグを付けずに試したいときは、[Ateliers-Dev/ateliers-nuget-feed](https://github.com/Ateliers-Dev/ateliers-nuget-feed) の Actions で **Publish** を手動で実行します。既定値は source-repository `Ateliers-Dev/ateliers-core`、source-ref `main`、project `src/Ateliers.Core/Ateliers.Core.csproj`。version を空にすると、csproj の `Version` のプレリリース部分を外して `-preview.<実行番号>` を付けた版で公開されます。
 
-詳しくはフィード側の [運用手順](https://github.com/Ateliers-Dev/ateliers-nuget-feed/blob/main/docs/operations.md) を参照してください。
-
-### 起動用トークンの設定
-
-1. GitHub の Settings → Developer settings → Fine-grained tokens で、Resource owner `Ateliers-Dev`、Repository access は `Ateliers-Dev/ateliers-nuget-feed` だけ、Repository permissions は **Actions: Read and write** だけ（Metadata: Read は自動で付く）、有効期限付きのトークンを作る。Organization が承認を求める設定なら承認する。
-2. このリポジトリの Settings → Environments で `nuget-feed-dispatch` を作り、Deployment branches and tags に Tag の規則 `v*` を加える。
-3. その Environment の Secret に `NUGET_FEED_DISPATCH_TOKEN` としてトークンを入れる。
-4. トークンの期限が切れたら作り直して入れ替える。
+詳しくはフィード側の [運用手順](https://github.com/Ateliers-Dev/ateliers-nuget-feed/blob/main/docs/operations.md) と [決定記録](https://github.com/Ateliers-Dev/ateliers-nuget-feed/blob/main/docs/decisions.md) を参照してください。
 
 ### nuget.org（正式版）
 
 1. csproj の `Version` を正式版にして main にマージし、CI が通っていることを確かめる。
 2. `v0.3.0` のようなタグを付けて push する（R2 の自前フィードへの公開は上のとおり自動で始まるが、nuget.org への公開は始まらない）。
-3. [Ateliers-Dev/ateliers-nuget-feed](https://github.com/Ateliers-Dev/ateliers-nuget-feed) の Actions で **Publish to nuget.org** を実行する。入力は source-repository `Ateliers-Dev/ateliers-core`、source-ref にそのタグ、project `src/Ateliers.Core/Ateliers.Core.csproj`。
-4. フィード側の Environment `nuget-org` に Required reviewers が設定されていれば、承認後に nuget.org へ push される。
+3. このリポジトリの Actions で **Publish to nuget.org** を実行し、tag にそのタグを入れる。
+4. Environment `nuget-org` に Required reviewers が設定されていれば、承認後にテスト・pack を経て nuget.org へ push され、GitHub Release が作られる（プレリリース版のタグなら Pre-release）。
 
-この workflow はテストを実行せず、GitHub Release も作りません。テストは手順 1 の CI で確かめ、Release が必要ならこのリポジトリで別に作ります。
-
-Publish to nuget.org は、ateliers-nuget-feed のリポジトリ変数 `NUGET_ORG_PUBLISH_ENABLED` が `true` になるまで動きません。有効にする手順（Environment `nuget-org`、Secret `NUGET_API_KEY` など）はフィード側の [運用手順](https://github.com/Ateliers-Dev/ateliers-nuget-feed/blob/main/docs/operations.md#nugetorg-への正式版) を参照してください。
+使う前に、このリポジトリに Environment `nuget-org`（Required reviewers にユウさん、Deployment branches and tags は Tag の規則 `v*`）を作り、その Environment の Secret `NUGET_API_KEY` に、`Ateliers.Core` に絞った push 用の nuget.org API キー（有効期限付き）を入れます。以前のキー「Ateliers AI MCP Packages」は 2026-12-07 に期限切れになっています。初めて出す前に、nuget.org で `Ateliers.Core` の owner が Ateliers 側のアカウントになっていることも確かめてください。
 
 ## ライセンス
 

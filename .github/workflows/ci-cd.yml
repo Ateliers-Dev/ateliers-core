@@ -1,12 +1,10 @@
 name: CI/CD Pipeline
 
 # ビルド・テストと、パッケージを作れることの確認をする。
-# R2 + Sleet の自前フィードへの公開は、このリポジトリからは行わない。
-# Ateliers-Dev/ateliers-nuget-feed の Publish がこのリポジトリのブランチかタグを取り出し、
-# pack して公開する。R2 の資格情報はフィード側の Environment r2-production にだけある。
-# v<版> のタグを push すると、テストと pack の確認のあとで dispatch-feed-publish が
-# フィード側の Publish を起動する（workflow_dispatch の API。トークンは Actions: write だけ）。
-# nuget.org への公開は Ateliers-Dev/ateliers-nuget-feed の Publish to nuget.org（手動実行）で行う。
+# v<版> のタグを push すると、テストと pack の確認のあとで、Ateliers-Dev/ateliers-nuget-feed-workflows の
+# reusable workflow（@v1）を直接呼び、R2 + Sleet の自前フィード（バケット ateliers-nuget-feed の ateliers/）に公開する。
+# 判断の経緯は Ateliers-Dev/ateliers-nuget-feed の docs/decisions.md「producer からの公開」。
+# nuget.org への公開は ci-cd-nuget.org.yml（手動実行のみ）で行う。
 
 on:
   push:
@@ -118,17 +116,18 @@ jobs:
           path: ./packages/*.*nupkg
           if-no-files-found: error
 
-  # v<版> のタグの push のときだけ、ateliers-nuget-feed の Publish を起動して R2 の自前フィードに公開する。
-  # トークンは Environment nuget-feed-dispatch の Secret NUGET_FEED_DISPATCH_TOKEN にだけ置く。
-  # ateliers-nuget-feed だけを対象にした fine-grained PAT で、権限は Actions: write（と必須の Metadata: read）だけ。
-  dispatch-feed-publish:
+  # v<版> のタグの push のときだけ、公開してよいタグかを確かめる。
+  # タグの版と csproj の Version が同じで、タグのコミットが main に入っていること。
+  check-release-tag:
     needs: pack-check
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    environment: nuget-feed-dispatch
 
     permissions:
       contents: read
+
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
 
     steps:
       - name: Checkout
@@ -137,7 +136,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # タグの版と csproj の Version が同じで、タグのコミットが main に入っていることを確かめる。
       - name: Check tag
         id: tag
         env:
@@ -159,31 +157,28 @@ jobs:
             exit 1
           fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
-          echo "project=${PROJECT}" >> "$GITHUB_OUTPUT"
 
-      - name: Dispatch Publish
-        env:
-          GH_TOKEN: ${{ secrets.NUGET_FEED_DISPATCH_TOKEN }}
-          FEED_REPOSITORY: Ateliers-Dev/ateliers-nuget-feed
-          SOURCE_REPOSITORY: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-          PROJECT: ${{ steps.tag.outputs.project }}
-          VERSION: ${{ steps.tag.outputs.version }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::error::Environment nuget-feed-dispatch に Secret NUGET_FEED_DISPATCH_TOKEN がありません。"
-            exit 1
-          fi
-          response=$(gh api --method POST "repos/${FEED_REPOSITORY}/actions/workflows/publish.yml/dispatches" \
-            -f ref=main \
-            -f "inputs[source-repository]=${SOURCE_REPOSITORY}" \
-            -f "inputs[source-ref]=${TAG}" \
-            -f "inputs[project]=${PROJECT}" \
-            -f "inputs[version]=${VERSION}")
-          run_url=$(printf '%s' "$response" | jq -r '.html_url // empty' 2>/dev/null || true)
-          {
-            echo "### フィードの Publish を起動しました"
-            echo ""
-            echo "- ${SOURCE_REPOSITORY}@${TAG}（版 ${VERSION}）"
-            echo "- 実行: ${run_url:-https://github.com/${FEED_REPOSITORY}/actions/workflows/publish.yml}"
-          } >> "$GITHUB_STEP_SUMMARY"
+  # 確かめたタグを、共通処理の reusable workflow で R2 の自前フィード（ateliers/）に公開する。
+  # フィードの場所と許可する ID の接頭辞は .github/nuget-feed.config.json（ateliers-nuget-feed の feed.config.json と同じ内容）。
+  # R2 の資格情報は Ateliers-Dev の Organization secrets（NUGET_FEED_R2_*）から名前で渡す。
+  # このトークンはフィードのバケットだけを対象にしたもので、バックアップ用バケットには書けない。
+  publish-feed:
+    needs: check-release-tag
+    permissions:
+      contents: read
+    concurrency:
+      group: nuget-feed-${{ github.repository }}
+      cancel-in-progress: false
+    uses: Ateliers-Dev/ateliers-nuget-feed-workflows/.github/workflows/sleet-feed.yml@v1
+    with:
+      operation: publish
+      config-path: .github/nuget-feed.config.json
+      source-repository: ${{ github.repository }}
+      source-ref: ${{ github.ref_name }}
+      project: src/Ateliers.Core/Ateliers.Core.csproj
+      version: ${{ needs.check-release-tag.outputs.version }}
+    secrets:
+      R2_ACCOUNT_ID: ${{ secrets.NUGET_FEED_R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.NUGET_FEED_R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.NUGET_FEED_R2_SECRET_ACCESS_KEY }}
+      R2_PUBLIC_BASE_URI: ${{ secrets.NUGET_FEED_R2_PUBLIC_BASE_URI }}
