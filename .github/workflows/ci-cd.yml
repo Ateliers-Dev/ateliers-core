@@ -1,9 +1,14 @@
 name: CI/CD Pipeline
 
+# ビルド・テストと、パッケージを作れることの確認をする。
+# R2 + Sleet の自前フィードへの公開は、このリポジトリからは行わない。
+# Ateliers-Dev/ateliers-nuget-feed の Publish（手動実行）がこのリポジトリのブランチかタグを取り出し、
+# pack して公開する。R2 の資格情報はフィード側の Environment r2-production にだけある。
+# nuget.org への公開は ci-cd-nuget.org.yml（手動実行のみ）。
+
 on:
   push:
     branches: [ master ]
-    tags: [ 'v*' ]
   pull_request:
     branches: [ master ]
 
@@ -12,30 +17,34 @@ env:
   CONFIGURATION: 'Release'
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
   DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+permissions:
+  contents: read
 
 jobs:
   # ビルド & テスト
   build-and-test:
     runs-on: ubuntu-latest
-    
+
     permissions:
       contents: read
       checks: write  # test-reporter 用
       pull-requests: write  # PR へのコメント用
-    
+
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
-          fetch-depth: 0  # GitVersion などで使用する場合
+          persist-credentials: false
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d # v5.0.0
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
       - name: Cache NuGet packages
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
@@ -53,7 +62,7 @@ jobs:
 
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: test-results
           path: |
@@ -62,7 +71,7 @@ jobs:
 
       - name: Publish test results
         if: always()
-        uses: dorny/test-reporter@v1
+        uses: dorny/test-reporter@d61b558e8df85cb60d09ca3e5b09653b4477cea7 # v1
         with:
           name: Test Results
           path: '**/TestResults/**/test-results.trx'
@@ -71,48 +80,37 @@ jobs:
 
       - name: Upload coverage to Codecov (optional)
         if: success()
-        uses: codecov/codecov-action@v4
+        uses: codecov/codecov-action@b9fd7d16f6d7d1b5d2bec1a2887e65ceed900238 # v4
         with:
           files: '**/TestResults/**/coverage.cobertura.xml'
           fail_ci_if_error: false
 
-  # NuGet パッケージ公開（Tagプッシュ時のみ）
-  publish-nuget:
+  # フィード側の Publish と同じ手順（build → pack --no-build）でパッケージを作れることを確かめる。
+  # GeneratePackageOnBuild のプロジェクトは、build せずに pack すると NU5026 になる。
+  pack-check:
     needs: build-and-test
-    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    
-    permissions:
-      contents: write  # GitHub Releases 用
-      packages: write  # GitHub Packages 用（オプション）
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d # v5.0.0
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
-      - name: Restore dependencies
-        run: dotnet restore src/Ateliers.Core/Ateliers.Core.csproj
-
       - name: Build
-        run: dotnet build src/Ateliers.Core/Ateliers.Core.csproj --configuration ${{ env.CONFIGURATION }} --no-restore
+        run: dotnet build src/Ateliers.Core/Ateliers.Core.csproj --configuration ${{ env.CONFIGURATION }}
 
       - name: Pack
         run: dotnet pack src/Ateliers.Core/Ateliers.Core.csproj --configuration ${{ env.CONFIGURATION }} --no-build --output ./packages
 
-      - name: Publish to NuGet.org
-        run: dotnet nuget push ./packages/*.nupkg --source https://api.nuget.org/v3/index.json --api-key ${{ secrets.NUGET_API_KEY }} --skip-duplicate
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v1
+      - name: Upload packages
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          files: ./packages/*.*nupkg
-          generate_release_notes: true
-          draft: false
-          prerelease: ${{ contains(github.ref_name, '-') }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          name: packages
+          path: ./packages/*.*nupkg
+          if-no-files-found: error
