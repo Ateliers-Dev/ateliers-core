@@ -6,7 +6,7 @@
     <LangVersion>latest</LangVersion>
 
     <!-- NuGet パッケージ情報 -->
-    <Version>0.3.0-alpha.1</Version>
+    <Version>0.3.0-preview.3</Version>
     <PackageId>Ateliers.Core</PackageId>
     <Authors>ateliers</Authors>
     <Company>ateliers.dev</Company>
