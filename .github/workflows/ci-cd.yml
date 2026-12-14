@@ -2,15 +2,18 @@ name: CI/CD Pipeline
 
 # ビルド・テストと、パッケージを作れることの確認をする。
 # R2 + Sleet の自前フィードへの公開は、このリポジトリからは行わない。
-# Ateliers-Dev/ateliers-nuget-feed の Publish（手動実行）がこのリポジトリのブランチかタグを取り出し、
+# Ateliers-Dev/ateliers-nuget-feed の Publish がこのリポジトリのブランチかタグを取り出し、
 # pack して公開する。R2 の資格情報はフィード側の Environment r2-production にだけある。
-# nuget.org への公開も Ateliers-Dev/ateliers-nuget-feed の Publish to nuget.org（手動実行）で行う。
+# v<版> のタグを push すると、テストと pack の確認のあとで dispatch-feed-publish が
+# フィード側の Publish を起動する（workflow_dispatch の API。トークンは Actions: write だけ）。
+# nuget.org への公開は Ateliers-Dev/ateliers-nuget-feed の Publish to nuget.org（手動実行）で行う。
 
 on:
   push:
-    branches: [ master ]
+    branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
-    branches: [ master ]
+    branches: [ main ]
 
 env:
   DOTNET_VERSION: '10.0.x'
@@ -114,3 +117,73 @@ jobs:
           name: packages
           path: ./packages/*.*nupkg
           if-no-files-found: error
+
+  # v<版> のタグの push のときだけ、ateliers-nuget-feed の Publish を起動して R2 の自前フィードに公開する。
+  # トークンは Environment nuget-feed-dispatch の Secret NUGET_FEED_DISPATCH_TOKEN にだけ置く。
+  # ateliers-nuget-feed だけを対象にした fine-grained PAT で、権限は Actions: write（と必須の Metadata: read）だけ。
+  dispatch-feed-publish:
+    needs: pack-check
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: nuget-feed-dispatch
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # タグの版と csproj の Version が同じで、タグのコミットが main に入っていることを確かめる。
+      - name: Check tag
+        id: tag
+        env:
+          TAG: ${{ github.ref_name }}
+          PROJECT: src/Ateliers.Core/Ateliers.Core.csproj
+        run: |
+          version="${TAG#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::タグ ${TAG} は v<版>（例 v0.3.0-alpha.1）の形ではありません。"
+            exit 1
+          fi
+          csproj_version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' "$PROJECT" | head -n 1)
+          if [ "$version" != "$csproj_version" ]; then
+            echo "::error::タグの版 ${version} が csproj の Version ${csproj_version} と違います。"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::タグ ${TAG} のコミットが main に入っていません。"
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "project=${PROJECT}" >> "$GITHUB_OUTPUT"
+
+      - name: Dispatch Publish
+        env:
+          GH_TOKEN: ${{ secrets.NUGET_FEED_DISPATCH_TOKEN }}
+          FEED_REPOSITORY: Ateliers-Dev/ateliers-nuget-feed
+          SOURCE_REPOSITORY: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          PROJECT: ${{ steps.tag.outputs.project }}
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Environment nuget-feed-dispatch に Secret NUGET_FEED_DISPATCH_TOKEN がありません。"
+            exit 1
+          fi
+          response=$(gh api --method POST "repos/${FEED_REPOSITORY}/actions/workflows/publish.yml/dispatches" \
+            -f ref=main \
+            -f "inputs[source-repository]=${SOURCE_REPOSITORY}" \
+            -f "inputs[source-ref]=${TAG}" \
+            -f "inputs[project]=${PROJECT}" \
+            -f "inputs[version]=${VERSION}")
+          run_url=$(printf '%s' "$response" | jq -r '.html_url // empty' 2>/dev/null || true)
+          {
+            echo "### フィードの Publish を起動しました"
+            echo ""
+            echo "- ${SOURCE_REPOSITORY}@${TAG}（版 ${VERSION}）"
+            echo "- 実行: ${run_url:-https://github.com/${FEED_REPOSITORY}/actions/workflows/publish.yml}"
+          } >> "$GITHUB_STEP_SUMMARY"

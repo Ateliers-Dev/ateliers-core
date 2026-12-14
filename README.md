@@ -111,22 +111,43 @@ var serviceProvider = services.BuildServiceProvider();
 
 | workflow | 置き場所 | 動くとき | すること |
 | --- | --- | --- | --- |
-| `CI/CD Pipeline`（[ci-cd.yml](.github/workflows/ci-cd.yml)） | このリポジトリ | master への push と PR | ビルド・テストと、build → `pack --no-build` でパッケージを作れることの確認 |
-| `Publish` | ateliers-nuget-feed | 手動実行のみ | 指定したブランチかタグを pack し、R2 の自前フィードに公開する |
+| `CI/CD Pipeline`（[ci-cd.yml](.github/workflows/ci-cd.yml)） | このリポジトリ | main への push と PR、`v` で始まるタグの push | ビルド・テストと、build → `pack --no-build` でパッケージを作れることの確認。タグの push では、そのあとでフィード側の Publish を起動する |
+| `Publish` | ateliers-nuget-feed | このリポジトリのタグの push（上の workflow が起動）と手動実行 | 指定したブランチかタグを pack し、R2 の自前フィードに公開する |
 | `Publish to nuget.org`（[nuget-org.yml](https://github.com/Ateliers-Dev/ateliers-nuget-feed/blob/main/.github/workflows/nuget-org.yml)） | ateliers-nuget-feed | 手動実行のみ | 指定したタグを build・pack し、nuget.org に push する |
 
-### 自前フィード（プレリリース）
+### 自前フィード（タグで公開）
 
-1. 変更を master にマージし、CI が通っていることを確かめる。
-2. [Ateliers-Dev/ateliers-nuget-feed](https://github.com/Ateliers-Dev/ateliers-nuget-feed) の Actions で **Publish** を実行する。既定値は source-repository `Ateliers-Dev/ateliers-core`、source-ref `master`、project `src/Ateliers.Core/Ateliers.Core.csproj`。
-3. version を空にすると、csproj の `Version` のプレリリース部分を外して `-preview.<実行番号>` を付けた版で公開される。一度公開した ID と版は上書きできない。
+1. csproj の `Version`（例 `0.3.0-alpha.1`）を決めて main にマージし、CI が通っていることを確かめる。
+2. `v` を付けた同じ版のタグ（例 `v0.3.0-alpha.1`）を main のコミットに付けて push する。
+3. CI/CD Pipeline がテストと pack の確認をしたあと、フィード側の **Publish** をその版で起動する。起動した実行へのリンクは、この実行の Summary に出る。公開の結果はフィード側の実行で確かめる。
+
+次のときは Publish を起動せずに止まります。
+
+- タグが `v<版>` の形でない、またはタグの版が csproj の `Version` と違う
+- タグのコミットが main に入っていない
+- Environment `nuget-feed-dispatch` に Secret `NUGET_FEED_DISPATCH_TOKEN` がない
+
+一度公開した ID と版は上書きできません。同じ版を出し直すことはできないので、直すときは新しい版とタグで出します。正式版のタグ（例 `v0.3.0`）も、R2 の自前フィードには自動で公開されます。
+
+起動に使うトークンは、ateliers-nuget-feed だけを対象にした fine-grained PAT で、権限は Actions: write だけです（R2 の資格情報はここには置きません）。作り方は下の「起動用トークンの設定」を参照してください。
+
+### 自前フィード（手動で公開）
+
+タグを付けずに試したいときは、[Ateliers-Dev/ateliers-nuget-feed](https://github.com/Ateliers-Dev/ateliers-nuget-feed) の Actions で **Publish** を手動で実行します。既定値は source-repository `Ateliers-Dev/ateliers-core`、source-ref `main`、project `src/Ateliers.Core/Ateliers.Core.csproj`。version を空にすると、csproj の `Version` のプレリリース部分を外して `-preview.<実行番号>` を付けた版で公開されます。
 
 詳しくはフィード側の [運用手順](https://github.com/Ateliers-Dev/ateliers-nuget-feed/blob/main/docs/operations.md) を参照してください。
 
+### 起動用トークンの設定
+
+1. GitHub の Settings → Developer settings → Fine-grained tokens で、Resource owner `Ateliers-Dev`、Repository access は `Ateliers-Dev/ateliers-nuget-feed` だけ、Repository permissions は **Actions: Read and write** だけ（Metadata: Read は自動で付く）、有効期限付きのトークンを作る。Organization が承認を求める設定なら承認する。
+2. このリポジトリの Settings → Environments で `nuget-feed-dispatch` を作り、Deployment branches and tags に Tag の規則 `v*` を加える。
+3. その Environment の Secret に `NUGET_FEED_DISPATCH_TOKEN` としてトークンを入れる。
+4. トークンの期限が切れたら作り直して入れ替える。
+
 ### nuget.org（正式版）
 
-1. csproj の `Version` を正式版にして master にマージし、CI が通っていることを確かめる。
-2. `v0.3.0` のようなタグを付けて push する（タグを push しても公開は始まらない）。
+1. csproj の `Version` を正式版にして main にマージし、CI が通っていることを確かめる。
+2. `v0.3.0` のようなタグを付けて push する（R2 の自前フィードへの公開は上のとおり自動で始まるが、nuget.org への公開は始まらない）。
 3. [Ateliers-Dev/ateliers-nuget-feed](https://github.com/Ateliers-Dev/ateliers-nuget-feed) の Actions で **Publish to nuget.org** を実行する。入力は source-repository `Ateliers-Dev/ateliers-core`、source-ref にそのタグ、project `src/Ateliers.Core/Ateliers.Core.csproj`。
 4. フィード側の Environment `nuget-org` に Required reviewers が設定されていれば、承認後に nuget.org へ push される。
 
