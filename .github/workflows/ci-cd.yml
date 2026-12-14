@@ -4,7 +4,7 @@ name: CI/CD Pipeline
 # R2 + Sleet の自前フィードへの公開は、このリポジトリからは行わない。
 # Ateliers-Dev/ateliers-nuget-feed の Publish（手動実行）がこのリポジトリのブランチかタグを取り出し、
 # pack して公開する。R2 の資格情報はフィード側の Environment r2-production にだけある。
-# nuget.org への公開は ci-cd-nuget.org.yml（手動実行のみ）。
+# nuget.org への公開も Ateliers-Dev/ateliers-nuget-feed の Publish to nuget.org（手動実行）で行う。
 
 on:
   push:
