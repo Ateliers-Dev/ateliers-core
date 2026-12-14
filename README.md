@@ -42,7 +42,7 @@ Ateliers.Core は2つのフィードで配布しています。
 | フィード | 置く版 | 公開のしかた |
 | --- | --- | --- |
 | Ateliers の自前フィード（Cloudflare R2 + Sleet） | プレリリース（`0.3.0-preview.12` など） | [Ateliers-Dev/ateliers-nuget-feed](https://github.com/Ateliers-Dev/ateliers-nuget-feed) の Publish |
-| nuget.org | 正式版 | このリポジトリの `Publish to nuget.org`（手動実行のみ） |
+| nuget.org | 正式版 | [Ateliers-Dev/ateliers-nuget-feed](https://github.com/Ateliers-Dev/ateliers-nuget-feed) の Publish to nuget.org |
 
 ### 自前フィードから使う
 
@@ -107,12 +107,13 @@ var serviceProvider = services.BuildServiceProvider();
 
 ## パッケージの公開
 
-このリポジトリの workflow は次のとおりです。R2 への書き込みはこのリポジトリからは行わず、R2 の資格情報もここには置きません。
+公開はどちらのフィードも [Ateliers-Dev/ateliers-nuget-feed](https://github.com/Ateliers-Dev/ateliers-nuget-feed) の workflow で行います。このリポジトリからは公開せず、R2 の資格情報も nuget.org の API キーもここには置きません。
 
-| workflow | 動くとき | すること |
-| --- | --- | --- |
-| `CI/CD Pipeline`（[ci-cd.yml](.github/workflows/ci-cd.yml)） | master への push と PR | ビルド・テストと、build → `pack --no-build` でパッケージを作れることの確認 |
-| `Publish to nuget.org`（[ci-cd-nuget.org.yml](.github/workflows/ci-cd-nuget.org.yml)） | 手動実行のみ | 指定したタグを build・テスト・pack し、nuget.org に push して GitHub Release を作る |
+| workflow | 置き場所 | 動くとき | すること |
+| --- | --- | --- | --- |
+| `CI/CD Pipeline`（[ci-cd.yml](.github/workflows/ci-cd.yml)） | このリポジトリ | master への push と PR | ビルド・テストと、build → `pack --no-build` でパッケージを作れることの確認 |
+| `Publish` | ateliers-nuget-feed | 手動実行のみ | 指定したブランチかタグを pack し、R2 の自前フィードに公開する |
+| `Publish to nuget.org`（[nuget-org.yml](https://github.com/Ateliers-Dev/ateliers-nuget-feed/blob/main/.github/workflows/nuget-org.yml)） | ateliers-nuget-feed | 手動実行のみ | 指定したタグを build・pack し、nuget.org に push する |
 
 ### 自前フィード（プレリリース）
 
@@ -124,14 +125,14 @@ var serviceProvider = services.BuildServiceProvider();
 
 ### nuget.org（正式版）
 
-1. csproj の `Version` を正式版にして master にマージし、`v0.3.0` のようなタグを付けて push する（タグを push しても公開は始まらない）。
-2. Actions の **Publish to nuget.org** を Run workflow から実行し、tag にそのタグを入れる。
-3. Environment `nuget-org` に Required reviewers を設定していれば、承認後に公開される。
+1. csproj の `Version` を正式版にして master にマージし、CI が通っていることを確かめる。
+2. `v0.3.0` のようなタグを付けて push する（タグを push しても公開は始まらない）。
+3. [Ateliers-Dev/ateliers-nuget-feed](https://github.com/Ateliers-Dev/ateliers-nuget-feed) の Actions で **Publish to nuget.org** を実行する。入力は source-repository `Ateliers-Dev/ateliers-core`、source-ref にそのタグ、project `src/Ateliers.Core/Ateliers.Core.csproj`。
+4. フィード側の Environment `nuget-org` に Required reviewers が設定されていれば、承認後に nuget.org へ push される。
 
-使う前に Settings で次を用意します。
+この workflow はテストを実行せず、GitHub Release も作りません。テストは手順 1 の CI で確かめ、Release が必要ならこのリポジトリで別に作ります。
 
-- **Environments → New environment** で `nuget-org` を作り、Required reviewers に公開を承認する人を入れる。Deployment branches and tags は「Selected branches and tags」にして、`master` だけを許可する（workflow は master から実行し、公開するタグは入力で指定する）。
-- その Environment の **Environment secrets** に `NUGET_API_KEY`（nuget.org で `Ateliers.Core` に絞った push 用のキー、有効期限付き）を入れる。リポジトリ全体の Secret には置かない。
+Publish to nuget.org は、ateliers-nuget-feed のリポジトリ変数 `NUGET_ORG_PUBLISH_ENABLED` が `true` になるまで動きません。有効にする手順（Environment `nuget-org`、Secret `NUGET_API_KEY` など）はフィード側の [運用手順](https://github.com/Ateliers-Dev/ateliers-nuget-feed/blob/main/docs/operations.md#nugetorg-への正式版) を参照してください。
 
 ## ライセンス
 
