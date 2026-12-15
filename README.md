@@ -169,8 +169,7 @@ reusable workflow は job に Environment `r2-production` を指定している�
 
 ## サポート
 
-- **Issues**: [GitHub Issues](https://github.com/yuu-git/ateliers-core/issues)
-- **Discussions**: [GitHub Discussions](https://github.com/yuu-git/ateliers-core/discussions)
+- **Issues**: [GitHub Issues](https://github.com/Ateliers-Dev/ateliers-core/issues)
 
 ## 著者
 
