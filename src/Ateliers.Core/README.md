@@ -36,8 +36,8 @@ dotnet add package Ateliers.Core
 
 詳細な使用方法は、以下のドキュメントを参照してください：
 
-- [ロギング使用方法](https://github.com/yuu-git/ateliers-core/blob/main/src/Ateliers.Core/Logging/USAGE.md)
-- [実行コンテキスト使用方法](https://github.com/yuu-git/ateliers-core/blob/main/src/Ateliers.Core/Context/USAGE.md)
+- [ロギング使用方法](https://github.com/Ateliers-Dev/ateliers-core/blob/main/src/Ateliers.Core/Logging/USAGE.md)
+- [実行コンテキスト使用方法](https://github.com/Ateliers-Dev/ateliers-core/blob/main/src/Ateliers.Core/Context/USAGE.md)
 
 ## ライセンス
 
@@ -45,6 +45,6 @@ MIT License
 
 ## リンク
 
-- [GitHub リポジトリ](https://github.com/yuu-git/ateliers-core)
-- [ドキュメント](https://github.com/yuu-git/ateliers-core)
-- [Issues](https://github.com/yuu-git/ateliers-core/issues)
+- [GitHub リポジトリ](https://github.com/Ateliers-Dev/ateliers-core)
+- [ドキュメント](https://github.com/Ateliers-Dev/ateliers-core)
+- [Issues](https://github.com/Ateliers-Dev/ateliers-core/issues)

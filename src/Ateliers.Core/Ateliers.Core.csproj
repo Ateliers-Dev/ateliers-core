@@ -13,8 +13,8 @@
     <Product>Ateliers Core</Product>
     <Description>Ateliers エコシステムのコアライブラリ</Description>
     <PackageTags>ateliers;core;logging;infrastructure</PackageTags>
-    <PackageProjectUrl>https://github.com/yuu-git/ateliers-ai-mcp-core</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/yuu-git/ateliers-ai-mcp-core</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/Ateliers-Dev/ateliers-core</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Ateliers-Dev/ateliers-core.git</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
